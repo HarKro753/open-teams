@@ -1,3 +1,5 @@
+import os
+
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 router = APIRouter()
@@ -16,7 +18,11 @@ async def broadcast(data: dict) -> None:
 
 
 @router.websocket("/ws")
-async def ws_endpoint(websocket: WebSocket) -> None:
+async def ws_endpoint(websocket: WebSocket, token: str = "") -> None:
+    expected = os.environ.get("OPEN_TEAMS_TOKEN", "")
+    if expected and token != expected:
+        await websocket.close(code=1008)
+        return
     await websocket.accept()
     _connections.append(websocket)
     try:

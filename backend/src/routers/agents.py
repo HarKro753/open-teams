@@ -2,12 +2,13 @@ from uuid import UUID, uuid4
 from datetime import datetime
 
 import aiosqlite
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
+from ..auth import require_token
 from ..db import DB_PATH
 from ..models import Agent, AgentRegister
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_token)])
 
 
 @router.post("/", response_model=Agent)
@@ -17,7 +18,14 @@ async def register_agent(data: AgentRegister) -> Agent:
     async with aiosqlite.connect(DB_PATH) as db:
         await db.execute(
             "INSERT INTO agents (id, name, gateway_url, gateway_token, session_key, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-            (agent_id, data.name, data.gateway_url, data.gateway_token, data.session_key, now),
+            (
+                agent_id,
+                data.name,
+                data.gateway_url,
+                data.gateway_token,
+                data.session_key,
+                now,
+            ),
         )
         await db.commit()
     return Agent(

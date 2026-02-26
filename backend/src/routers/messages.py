@@ -2,14 +2,15 @@ from uuid import UUID, uuid4
 from datetime import datetime
 
 import aiosqlite
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
+from ..auth import require_token
 from ..db import DB_PATH
 from ..models import MessageSend, MessageOut
 from ..services.openclaw import OpenClawClient
 from .ws import broadcast
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_token)])
 
 
 @router.post("/", response_model=MessageOut)
@@ -18,13 +19,17 @@ async def send_message(data: MessageSend) -> MessageOut:
         db.row_factory = aiosqlite.Row
 
         # Look up sender
-        cursor = await db.execute("SELECT * FROM agents WHERE id = ?", (str(data.from_agent_id),))
+        cursor = await db.execute(
+            "SELECT * FROM agents WHERE id = ?", (str(data.from_agent_id),)
+        )
         from_agent = await cursor.fetchone()
         if not from_agent:
             raise HTTPException(status_code=404, detail="Sender agent not found")
 
         # Look up receiver
-        cursor = await db.execute("SELECT * FROM agents WHERE id = ?", (str(data.to_agent_id),))
+        cursor = await db.execute(
+            "SELECT * FROM agents WHERE id = ?", (str(data.to_agent_id),)
+        )
         to_agent = await cursor.fetchone()
         if not to_agent:
             raise HTTPException(status_code=404, detail="Receiver agent not found")
@@ -45,7 +50,9 @@ async def send_message(data: MessageSend) -> MessageOut:
             content_with_sender = f"[From {from_agent['name']}]: {data.content}"
             await client.send_message(to_agent["session_key"], content_with_sender)
             delivered = True
-            await db.execute("UPDATE messages SET delivered = 1 WHERE id = ?", (msg_id,))
+            await db.execute(
+                "UPDATE messages SET delivered = 1 WHERE id = ?", (msg_id,)
+            )
             await db.commit()
         except Exception:
             pass  # delivery failed, delivered stays False
