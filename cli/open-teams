@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Open Teams CLI — send messages and list agents on your team."""
+import argparse
+import json
+import os
+import sys
+import urllib.request
+import urllib.error
+
+
+def get_config() -> tuple[str, str]:
+    url = os.environ.get("OPEN_TEAMS_URL", "")
+    token = os.environ.get("OPEN_TEAMS_TOKEN", "")
+    if not url or not token:
+        print(
+            "Error: set OPEN_TEAMS_URL and OPEN_TEAMS_TOKEN environment variables",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    return url.rstrip("/"), token
+
+
+def api(method: str, path: str, body: dict | None = None) -> dict:
+    url, token = get_config()
+    data = json.dumps(body).encode() if body else None
+    req = urllib.request.Request(
+        f"{url}{path}",
+        data=data,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        },
+        method=method,
+    )
+    try:
+        with urllib.request.urlopen(req) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        print(f"Error {e.code}: {e.read().decode()}", file=sys.stderr)
+        sys.exit(1)
+
+
+def cmd_agents(_args: argparse.Namespace) -> None:
+    agents = api("GET", "/agents/")
+    for a in agents:
+        print(f"{a['id'][:8]}  {a['name']:20}  {a['session_key']}")
+
+
+def cmd_send(args: argparse.Namespace) -> None:
+    agents = api("GET", "/agents/")
+    from_agent = next((a for a in agents if a["name"] == args.from_agent), None)
+    to_agent = next((a for a in agents if a["name"] == args.to_agent), None)
+    if not from_agent:
+        print(f"Agent '{args.from_agent}' not found", file=sys.stderr)
+        sys.exit(1)
+    if not to_agent:
+        print(f"Agent '{args.to_agent}' not found", file=sys.stderr)
+        sys.exit(1)
+    result = api(
+        "POST",
+        "/messages/",
+        {
+            "from_agent_id": from_agent["id"],
+            "to_agent_id": to_agent["id"],
+            "content": args.message,
+        },
+    )
+    print(f"Delivered: {result.get('delivered')} — {result.get('id', '')[:8]}")
+
+
+def cmd_messages(_args: argparse.Namespace) -> None:
+    messages = api("GET", "/messages/")
+    for m in messages:
+        ts = m["created_at"][:16]
+        print(
+            f"[{ts}] {m['from_agent_name']:15} → {m['to_agent_name']:15}  {m['content'][:80]}"
+        )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="open-teams", description="Open Teams CLI")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    sub.add_parser("agents", help="List registered agents")
+
+    send_p = sub.add_parser("send", help="Send a message")
+    send_p.add_argument(
+        "--from", dest="from_agent", required=True, help="Sender agent name"
+    )
+    send_p.add_argument(
+        "--to", dest="to_agent", required=True, help="Receiver agent name"
+    )
+    send_p.add_argument("--message", "-m", required=True, help="Message content")
+
+    sub.add_parser("messages", help="List recent messages")
+
+    args = parser.parse_args()
+    {"agents": cmd_agents, "send": cmd_send, "messages": cmd_messages}[args.command](
+        args
+    )
+
+
+if __name__ == "__main__":
+    main()
