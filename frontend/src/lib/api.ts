@@ -1,4 +1,4 @@
-const BASE = "http://localhost:8000";
+const BASE = (import.meta.env.VITE_API_URL as string) || "http://localhost:8000";
 
 export interface Agent {
   id: string;
