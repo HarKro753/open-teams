@@ -28,6 +28,18 @@ async def register_agent(data: AgentRegister) -> Agent:
             ),
         )
         await db.commit()
+
+    # Start a gateway subscription for the new agent
+    from ..main import get_subscriptions, on_agent_response
+    from ..services.gateway_ws import GatewaySubscription
+
+    subs = get_subscriptions()
+    sub = GatewaySubscription(
+        agent_id, data.gateway_url, data.gateway_token, on_agent_response
+    )
+    sub.start()
+    subs[agent_id] = sub
+
     return Agent(
         id=UUID(agent_id),
         name=data.name,
@@ -64,4 +76,13 @@ async def delete_agent(agent_id: UUID) -> dict[str, str]:
         await db.commit()
         if cursor.rowcount == 0:
             raise HTTPException(status_code=404, detail="Agent not found")
+
+    # Stop the gateway subscription
+    from ..main import get_subscriptions
+
+    subs = get_subscriptions()
+    sub = subs.pop(str(agent_id), None)
+    if sub:
+        sub.stop()
+
     return {"status": "deleted"}
